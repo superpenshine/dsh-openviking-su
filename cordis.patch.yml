@@ -1,0 +1,5 @@
+# dsh-openviking-su bundle patch. The host half is this package's entry;
+# the browser half is served from exports["./client"].
+- insert:
+    - id: dsh-openviking-su
+      name: dsh-openviking-su

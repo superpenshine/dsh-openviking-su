@@ -1,0 +1,65 @@
+{
+  "name": "dsh-openviking-su",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness plugin: manage several OpenViking tokens in Settings and pick one per conversation, so that dsh-memory-plugin stores and recalls each conversation under the chosen account.",
+  "type": "module",
+  "main": "lib/index.js",
+  "license": "MIT",
+  "author": "superpenshine",
+  "homepage": "https://github.com/superpenshine/dsh-openviking-su#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/superpenshine/dsh-openviking-su.git"
+  },
+  "bugs": {
+    "url": "https://github.com/superpenshine/dsh-openviking-su/issues"
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+  },
+  "files": [
+    "lib",
+    "scripts/extract-dsh-packages.mjs",
+    "scripts/test.mjs",
+    "scripts/verify-routing.mjs",
+    "cordis.patch.yml",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "verify:routing": "node scripts/verify-routing.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "openviking",
+    "account",
+    "token"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-home-paths": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-mcp-client": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0"
+  }
+}
