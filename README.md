@@ -34,6 +34,8 @@ dsh plugin add dsh-openviking-su
 
 Then restart DSH once (the host half registers a command and an MCP proxy per account, which a page reload cannot add).
 
+If you had `0.1.0` before, name the version: `dsh plugin add dsh-openviking-su@0.2.0`. The installer resolves the bare name through a metadata cache that can keep answering with an old `latest` for many hours after a new version is out, and it does so without a word.
+
 ## Use
 
 1. **Settings → OpenViking 账户** → add a token and paste it. After a short pause the row shows the `account / user` the server reports for it, and the token is stored. A row can be renamed or removed; the token text is never shown again.
