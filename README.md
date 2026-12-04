@@ -22,7 +22,8 @@ Switching mid-conversation is fine: what was captured before the switch stays wi
 ## Requirements
 
 - DSH 0.2.2-rc.1 or later (0.2.x).
-- [`@openviking/dsh-memory-plugin`](https://www.npmjs.com/package/@openviking/dsh-memory-plugin) installed and configured. This plugin routes dmp's work; it does not replace it.
+- [`@openviking/dsh-memory-plugin`](https://www.npmjs.com/package/@openviking/dsh-memory-plugin) **1.0 or later** (1.x), installed and configured. This plugin routes dmp's work; it does not replace it. dmp 0.5 worked differently, and this plugin no longer supports it.
+- Node `^22.19.0 || >=24`, the range dmp 1.0 asks for.
 - An OpenViking server whose tokens answer `GET /health`.
 
 ## Install
@@ -40,16 +41,23 @@ Then restart DSH once (the host half registers a command and an MCP proxy per ac
 
 ## How it works
 
-dmp publishes its runtime as a Cordis service and never touches its HTTP client directly. This plugin wraps the runtime's methods so that a call is answered by a view of the runtime built for the conversation's account: its own client, its own session table, dmp's unmodified code. No shared object is ever swapped, so concurrent conversations cannot affect one another.
+dmp 1.0 runs every event through one function, and builds a fresh HTTP client for it from a config resolved inside dmp's own closure. Two things about that are still reachable:
 
-For the model's tools, one OpenViking MCP proxy is started per stored token, publishing under its own server name, and `tools.restrict` shows each conversation only the tools of its account.
+- **dmp's `host` object**, whose `read` is called at the top of every event with the conversation's id. This plugin wraps it to note which account the conversation chose, and binds that to the current async context — the very one the rest of the event runs in.
+- **`fetch`**, which every request to OpenViking finally goes through. This plugin wraps it to send that account's identity instead of dmp's, on every request under dmp's `/api/v1/`: the messages it writes, and the memory it recalls.
 
-Tokens are stored in plain text in `~/.dsh/dsh-openviking-su/tokens.json`, as decided for this plugin. Treat that file as you treat `ovcli.conf`.
+The note is set on every event, `null` when the conversation chose nothing, so a conversation can never inherit the account of one that ran before it.
+
+dmp's own identity is read from dmp's own resolver, so this plugin never re-reads `ovcli.conf` and risks reading it differently.
+
+For the model's tools, one OpenViking MCP proxy is started per stored token other than dmp's own, publishing under its own server name, and `tools.restrict` shows each conversation only the tools of its account.
+
+Tokens are stored in plain text in `~/.dsh/dsh-openviking-su/tokens.json`. Treat that file as you treat `ovcli.conf`.
 
 ## Known limits
 
-- **Replaying unsent requests.** When the server is unreachable, dmp queues writes on disk and replays them later. That replay goes through dmp's own client, so queued writes are sent as the `ovcli.conf` account regardless of which conversation queued them.
 - dmp must be installed before this plugin; without it this plugin does not load.
+- dmp's MCP proxy is one process for the whole profile, so the model's *default-account* tools (`mcp__openviking__*`) are the same for every conversation. A conversation that chose another account is shown that account's tools instead and not the default ones.
 
 ## Diagnose
 
@@ -60,9 +68,12 @@ When DSH itself will not start, the newest `crash-*-host.log` under `%APPDATA%\@
 ## Develop
 
 ```sh
-npm test               # unit tests
-npm run verify:routing # the real dmp runtime + the real stored tokens: which account each conversation sends as
+npm test                 # unit tests
+npm run verify:routing   # the real dmp 1.0 flow + the real stored tokens: which account each conversation's requests go out as
+npm run verify:replay    # a write queued while the server was down, replayed as the conversation's account when it starts
 ```
+
+Both checks talk to a local recorder, never to the real OpenViking server, and write nothing.
 
 No build step: plain ESM, `node:test`. The development notes, including the DSH plugin rules that cost real time, are in [dsh-openviking-su.md](./dsh-openviking-su.md).
 

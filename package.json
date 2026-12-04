@@ -1,6 +1,6 @@
 {
   "name": "dsh-openviking-su",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness plugin: manage several OpenViking tokens in Settings and pick one per conversation, so that dsh-memory-plugin stores and recalls each conversation under the chosen account.",
   "type": "module",
   "main": "lib/index.js",
@@ -15,7 +15,7 @@
     "url": "https://github.com/superpenshine/dsh-openviking-su/issues"
   },
   "engines": {
-    "node": ">=20",
+    "node": "^22.19.0 || >=24",
     "dsh": ">=0.2.2-rc.1 <0.3.0-0"
   },
   "files": [
@@ -23,6 +23,8 @@
     "scripts/extract-dsh-packages.mjs",
     "scripts/test.mjs",
     "scripts/verify-routing.mjs",
+    "scripts/verify-replay.mjs",
+    "scripts/read-session-tail.mjs",
     "cordis.patch.yml",
     "LICENSE",
     "README.md"
@@ -35,7 +37,9 @@
   },
   "scripts": {
     "test": "node scripts/test.mjs",
-    "verify:routing": "node scripts/verify-routing.mjs"
+    "verify:routing": "node scripts/verify-routing.mjs",
+    "verify:replay": "node scripts/verify-replay.mjs",
+    "read:session": "node scripts/read-session-tail.mjs"
   },
   "keywords": [
     "deepseek-harness",
@@ -58,6 +62,7 @@
     }
   },
   "peerDependencies": {
+    "@openviking/dsh-memory-plugin": ">=1.0.0 <2.0.0-0",
     "@deepseek-ai/dsh-home-paths": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
     "@deepseek-ai/dsh-mcp-client": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
     "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0"
