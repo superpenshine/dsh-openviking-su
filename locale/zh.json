@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenViking 多账户",
+    "description": "多个 OpenViking 账户，逐对话选择：在设置页管理 token，每个对话可将记忆归入并在召回时使用自己选定的账户。"
+  }
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#07090D">
+  <style>@media (prefers-color-scheme: dark) { .openviking-mark, .su-letters { fill: #F2F4F6; } }</style>
+  <!-- OpenViking's mark: the path of dmp's own icon, scaled to make room for the letters -->
+  <path class="openviking-mark" transform="translate(-3.12 2.88) scale(0.182)" d="M20.5 84H31L70 16.45H67ZM37 84 76 16.45V84Z"/>
+  <!-- S U: each letter half the height of the triangle beside it. The layout is solved for in scripts/layout-icon.mjs and checked by scripts/check-icon.mjs -->
+  <text class="su-letters" x="11.57" y="15.07" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="8.51">SU</text>
+</svg>
