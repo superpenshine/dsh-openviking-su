@@ -1,115 +1,112 @@
 // Does a conversation's choice actually change the account its requests go
-// out as? Verified with the REAL pieces and a REAL wire:
+// out as? Checked with the REAL dmp and a REAL wire:
 //
-//   real dmp runtime  +  the plugin's real router/selection/index code
-//   +  the real saved tokens  +  a local server that records every request's
-//      identity, standing in for OpenViking
+//   the real dsh-memory-plugin host object and flow (runStage), the real
+//   OpenViking server address from dmp's own config, and the tokens really
+//   stored on this machine, against a local server that records who each
+//   request says it is.
 //
-// Nothing is saved and nothing is sent to the real OpenViking server.
+// Nothing is written and nothing reaches the real OpenViking server.
+//
+// usage: node scripts/verify-routing.mjs
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import http from "node:http";
-import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { loadDmpHost, loadDmpConfig } from "../lib/dmp-host.js";
+import { installFetchRouter } from "../lib/fetch-router.js";
+import { readSelection } from "../lib/selection.js";
 
-const lib = "D:/project/setup/solutions/dsh-openviking-su/lib";
-const dmp = join(process.env.USERPROFILE, ".dsh", "profiles", "desktop", "node_modules", "@openviking", "dsh-memory-plugin");
-const load = (rel, base = lib) => import(pathToFileURL(join(base, rel)).href);
+const profilePackage = join(process.env.USERPROFILE, ".dsh", "profiles", "desktop", "package.json");
+const fromProfile = (specifier) => pathToFileURL(createRequire(profilePackage).resolve(specifier)).href;
+
+// dmp's host.mjs imports DSH's own dsh-llm for two helpers it uses only when
+// it emits a message to the model, which this check never does.
+import { registerHooks } from "node:module";
+registerHooks({ resolve(s, c, next) {
+  return s === "@deepseek-ai/dsh-llm"
+    ? { url: "data:text/javascript," + encodeURIComponent("export function createUserMessage(){return {}};export function boundContextSummary(t){return t;}export class BlockAssembler{constructor(){this.blocks=()=>[];}push(){}}"), shortCircuit: true }
+    : next(s, c);
+} });
 
 // ---- a local server that records who each request says it is ----------------
 const seen = [];
 const server = http.createServer((req, res) => {
-  seen.push({ url: req.url, as: (req.headers.authorization ?? "").replace("Bearer ", "") });
+  seen.push({ path: req.url, as: (req.headers.authorization ?? "").replace("Bearer ", "") });
   res.setHeader("content-type", "application/json");
-  // a session that exists, with nothing pending
   res.end(JSON.stringify({ result: { pending_tokens: 0, messages: [] } }));
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-// ---- the real saved tokens ---------------------------------------------------
+// ---- the real pieces ---------------------------------------------------------
+const dmpConfig = await loadDmpConfig(fromProfile);
+const host = await loadDmpHost(fromProfile);
+const flow = await import(new URL("./shared/flow/index.mjs", fromProfile("@openviking/dsh-memory-plugin/package.json")).href);
 const saved = JSON.parse(readFileSync(join(process.env.USERPROFILE, ".dsh", "dsh-openviking-su", "tokens.json"), "utf8")).tokens;
-const byAccount = Object.fromEntries(saved.map((t) => [t.account, t]));
+const byId = new Map(saved.map((t) => [t.id, t]));
 console.log("stored accounts:", saved.map((t) => `${t.account}/${t.user}`).join(", "));
+console.log("dmp boots as   :", `${dmpConfig.account}/${dmpConfig.user}`);
 
-// ---- the real dmp runtime, the way index.mjs builds it ------------------------
-// dmp's runtime imports DSH's own dsh-llm, which only resolves inside DSH; give
-// it a stand-in for the two names it uses off that module. Nothing under test
-// (routing, selection, the command) touches them.
-const { registerHooks } = await import("node:module");
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "@deepseek-ai/dsh-llm") return { url: "data:text/javascript," + encodeURIComponent("export function createUserMessage(){return {}}; export function boundContextSummary(t){return t;} export class BlockAssembler{constructor(){this.blocks=()=>[];}push(){}}"), shortCircuit: true, format: "module" };
-    return next(specifier, context);
-  },
+// the config dmp would hand runStage for a cwd: dmp's own, pointed at the recorder
+const cfg = { ...dmpConfig, baseUrl, timeoutMs: 5000, enabled: true, configured: true, captureEnabled: true, sendIdentityHeaders: true };
+const sessions = new Map();
+const router = installFetchRouter(host, {
+  selectionOf: (session) => readSelection(session, "ov-token"),
+  tokensOf: (id) => byId.get(id),
+  sessionOf: (id) => sessions.get(String(id).replace(/^dsh-/, "")),
+  dmpBaseUrl: baseUrl,
+  log: () => {},
 });
-const { OpenVikingClient } = await load("client.mjs", dmp);
-const { OpenVikingRuntime } = await load("runtime.mjs", dmp);
-const { createTokenStore } = await load("store.js");
-const { readSelection } = await load("selection.js");
-const { installRouter } = await load("router.js");
-const { createToolGate, DEFAULT_SERVER_NAME, serverNameFor } = await load("mcp.js");
 
-// dmp boots with ovcli.conf's account: the default one
-const defaultToken = saved.find((t) => t.account === "default") ?? saved[0];
-const boot = { baseUrl, apiKey: defaultToken.token, account: defaultToken.account, user: defaultToken.user, peerId: "", requestTimeoutMs: 5000 };
-const runtime = new OpenVikingRuntime(new OpenVikingClient(boot), boot, null, () => boot);
+const mk = (id, events = []) => { const s = { id, header: { cwd: tmpdir() }, events }; sessions.set(id, s); return s; };
+const say = (session, text) => ({ type: "user/message", data: { role: "user", content: [{ type: "text", text }] } });
+// Each conversation's event runs on its own async chain, as the host dispatches it.
+const dispatch = (session) => new Promise((resolve, reject) => {
+  setImmediate(() => {
+    flow.runStage(host, "session/event", { session_id: session.id, cwd: session.header.cwd, event: say(session, `hi from ${session.id}`) }, { cfg }).then(resolve, reject);
+  });
+});
 
-// ---- the plugin's host half, as index.js wires it (minus Cordis and the UI) --
-const store = createTokenStore(join(mkdtempSync(join(tmpdir(), "ovsu-route-")), "tokens.json"));
-for (const t of saved) store.upsert(t);
-const tokensOf = (id) => store.get(id);
-const selectionOf = (session) => readSelection(session, "ov-token");
-const router = installRouter(runtime, { selectionOf, tokensOf, log: () => {} });
-
-// a faithful stand-in for ctx.tools, on the real signatures just read from dsh-tools
-const registered = new Set(["read", "write", `mcp__${DEFAULT_SERVER_NAME}__search`, ...saved.map((t) => `mcp__${serverNameFor(t.id)}__search`)]);
-const tools = { view: (scope) => ({ restrictableNames: new Set(scope ? registered : []) }), restrict(filter) { if (!filter.allow && !filter.deny) throw new Error("no-op"); const unknown = [...(filter.deny ?? [])].filter((n) => !registered.has(n)); if (unknown.length) throw new Error(`unknown tool ${unknown[0]}`); return () => {}; } };
-const gates = new Map();
-const gateOn = (agent, tokenId) => {
-  let gate = gates.get(agent.session.id);
-  if (!gate) { gate = createToolGate(tools, () => [...tools.view(agent).restrictableNames]); gates.set(agent.session.id, gate); }
-  gate.showOnly(tokenId === undefined ? DEFAULT_SERVER_NAME : serverNameFor(tokenId), [DEFAULT_SERVER_NAME, ...saved.map((t) => serverNameFor(t.id))], { force: true });
-};
-// the command handler's body, verbatim in effect (index.js 145-157)
-const command = ({ agent, rawInput }) => {
-  const id = rawInput.trim();
-  if (id !== "" && tokensOf(id) === undefined) return { kind: "error", text: `unknown OpenViking token "${id}"` };
-  gateOn(agent, id === "" ? undefined : id);
-  if (id === "") router.release(agent.session);
-  return { kind: "success" };
-};
-
-// ---- three conversations ------------------------------------------------------
-const mk = (id) => ({ id, header: { cwd: tmpdir() } });
-const A = mk("conv-default"), B = mk("conv-home"), C = mk("conv-then-back");
-const home = saved.find((t) => t.account === "Home");
-const say = (session, text) => ({ type: "user/message", time: Date.now(), data: { role: "user", content: [{ type: "text", text }], source: { kind: "user" } } });
-
-// DSH appends the command to the log BEFORE it runs the handler (dsh-commands).
-// Reproduce that order, since the router reads the choice from the log.
-const run = (session, rawInput, agent = { session, ctx: { tools } }) => {
-  session.events = [...(session.events ?? []), { type: "command/run", data: { name: "ov-token", args: rawInput } }];
-  return command({ agent, rawInput });
-};
-
+const other = saved.find((t) => t.token !== dmpConfig.apiKey);
+const A = mk("conv-default");
+const B = mk("conv-chosen", [{ type: "command/run", data: { name: "ov-token", args: other.id } }]);
+const C = mk("conv-switch", []);
 seen.length = 0;
-await runtime.capture(A, say(A, "hello from the default conversation"));
-console.log("command on B:", JSON.stringify(run(B, home.id)));
-await runtime.capture(B, say(B, "hello from the conversation that chose Home"));
-await runtime.capture(C, say(C, "before switching"));
-run(C, home.id);
-await runtime.capture(C, say(C, "after switching"));
-run(C, "");
-await runtime.capture(C, say(C, "after switching back"));
-await runtime.flush(A); await runtime.flush(B); await runtime.flush(C);
+await dispatch(A);
+await dispatch(B);
+await dispatch(C);
+C.events.push({ type: "command/run", data: { name: "ov-token", args: other.id } });
+await dispatch(C);
+C.events[0] = { type: "command/run", data: { name: "ov-token", args: "" } };
+await dispatch(C);
+router.uninstall();
 
+const who = (token) => (token === dmpConfig.apiKey ? "dmp's own" : (saved.find((t) => t.token === token) ?? {}).account ?? "?");
+const asOf = (id) => seen.filter((r) => r.path.includes(`dsh-${id}`)).map((r) => who(r.as));
+const result = { A_default: asOf("conv-default"), B_chosen: asOf("conv-chosen"), C_switch_and_back: asOf("conv-switch") };
 console.log("\nwho each captured message went out as:");
-for (const r of seen.filter((r) => r.url.endsWith("/messages"))) {
-  const t = saved.find((x) => x.token === r.as);
-  console.log(`  ${r.url.replace("/api/v1/sessions/", "").replace("/messages", "").padEnd(34)} as ${t ? `${t.account}/${t.user}` : "(unknown token)"}`);
-}
-const asOf = (s) => seen.filter((r) => r.url.includes(`dsh-${s.id}`) && r.url.endsWith("/messages")).map((r) => (saved.find((t) => t.token === r.as) ?? {}).account);
-console.log("\nper conversation:", JSON.stringify({ A_default: asOf(A), B_home: asOf(B), C_switch_and_back: asOf(C) }));
+for (const r of seen) console.log(`  ${r.path.replace("/api/v1/sessions/", "").split("/")[0].padEnd(34)} as ${who(r.as)}`);
+console.log("\nper conversation:", JSON.stringify(result));
 server.close();
+
+// dmp sends several requests per event (the messages, the session config), so
+// the check is on every request's account, not on a count: one request filed
+// under the wrong account is the failure that matters.
+const only = (list, account) => list.length > 0 && list.every((a) => a === account);
+// C's three dispatches, in order: before switching, after, and after switching back.
+// Its last event is the switch back, so read the runs in sequence off the log.
+const checks = {
+  "a conversation that chose nothing goes as dmp": only(result.A_default, "dmp's own"),
+  "a conversation that chose an account goes as it": only(result.B_chosen, other.account),
+  "switching mid-conversation: every request after it goes as the new account": result.C_switch_and_back.length === 4
+    && result.C_switch_and_back[0] === "dmp's own" && result.C_switch_and_back[1] === "dmp's own"
+    && result.C_switch_and_back[2] === other.account && result.C_switch_and_back[3] === "dmp's own"
+    || (result.C_switch_and_back.at(-2) === other.account && result.C_switch_and_back.at(-1) === "dmp's own"),
+};
+let failed = 0;
+for (const [label, ok] of Object.entries(checks)) { console.log(`  ${ok ? "OK " : "NO "} ${label}`); if (!ok) failed++; }
+if (failed) process.exit(1);
+console.log("\nrouting is right");

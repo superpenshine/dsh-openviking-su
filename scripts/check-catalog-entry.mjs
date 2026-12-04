@@ -30,7 +30,7 @@ check("no npm: key (rejected; the mapping is picked up from the registry)", !/^n
 console.log("each claim, against the code:");
 check("several accounts kept in Settings", src("client.js").includes("settings.section"));
 check("one per conversation, chosen from a dropdown under the composer", src("client.js").includes("conversation.input.right"));
-check("messages follow the conversation's account", src("router.js").includes("export function installRouter"));
+check("messages follow the conversation's account", src("fetch-router.js").includes("export function installFetchRouter") && src("index.js").includes("installFetchRouter(host"));
 check("the model's memory tools follow the account", src("mcp.js").includes("tools.restrict({ deny })") && src("index.js").includes("gate.showOnly(") && src("mcp.js").includes("export function installProxies"));
 check("works with dsh-memory-plugin (stated in package.json)", /dsh-memory-plugin/.test(pkg.description));
 check("dsh.bundle declared (CI fetches it from the repo's package.json)", Boolean(pkg.dsh?.bundle?.patch) && existsSync(`${root}/${pkg.dsh.bundle.patch}`));
