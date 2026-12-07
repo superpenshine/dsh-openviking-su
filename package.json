@@ -1,6 +1,6 @@
 {
   "name": "dsh-openviking-su",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DeepSeek Harness plugin: manage several OpenViking tokens in Settings and pick one per conversation, so that dsh-memory-plugin stores and recalls each conversation under the chosen account.",
   "type": "module",
   "main": "lib/index.js",

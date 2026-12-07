@@ -15,6 +15,7 @@ DSH 插件：在设置页管理多个 OpenViking token，并在每个对话里�
 dmp 只有一个 HTTP client，身份在启动时定下，改配置文件不影响已运行的 DSH。它把运行时对象注册为 Cordis 服务 `openvikingMemory`，监听器都通过这个对象上的方法工作。本插件依赖该服务并替换这些方法：按会话查出所选的 token，让调用落在「以该 token 建的 client」上。
 
 - **token 列表**：明文存于 `~/.dsh/dsh-openviking-su/tokens.json`。输入 token 后防抖 600ms 请求 `GET /health`，响应里的 `account_id`、`user_id` 即回显，随 token 一起保存。
+- **OpenViking 服务器地址**：所有通往服务器的请求（校验 token、路由对话的记忆）用同一条规则——插件自己配置的 `baseUrl`，否则 dmp 配置里的（即 `ovcli.conf`，由 dmp 自己的 `resolveConfig` 在启动时读一次），最后兜底 `http://127.0.0.1:1933`。地址不存文件。
 - **会话的选择**：下拉选中后执行 `/ov-su <id>`，DSH 自动把该命令写进会话日志，这就是选择的存储。宿主端向 `ctx.sessionProjections` 注册投影 `openvikingSu`，把日志里的 `/ov-su` 折叠成 `{ currentValue }`；浏览器端订阅 `session.projections.faceOf("openvikingSu")`，与官方权限选择器读 `permissions` 投影同一机制。**浏览器端读不到会话日志**，不要试图从 `session` 上把命令读回来。
 - **命令的回显**：对话里的命令卡片显示 handler 返回的 `text`（`ov-su · 已切换到Home/admin`）；不返回 `text` 则 DSH 显示它自己的「已完成」。
 - **按会话路由**：每个 token 一个视图对象（`Object.create(runtime)`，自带 client 与会话表），dmp 的原方法在其上运行，请求即携带该 token。对话中途切换，切换前的消息归原账户。
@@ -84,3 +85,6 @@ npm run verify:routing # 用真实 dmp 运行时 + 真实 token，验证按会�
 - **命令名是存储格式的一部分，改名等于让已存的选择失效**。本插件把「日志里最后一条名为 X 的命令」当作选择，命令名写在三处：宿主端读（`selection.js` 的 `COMMAND_NAME`）、投影折叠、浏览器端发送。改名前先扫一遍会话日志（`~/.dsh/sessions/**/session.v4.jsonl.zstd`，多帧 zstd）看有多少对话存了非默认选择；命令名只定义一次，浏览器端那份硬编码用一致性测试钉住。
 - **「不带参数只查询、不改变选择」在本插件里做不到**。DSH 在运行 handler **之前**就把命令写进日志，而日志里的最后一条就是当前选择，所以不带参数的 `/ov-su` 必然是切回默认。官方 `/permission` 能无参数查询，是因为它的权限不从日志读回。这种情况文案要说真话（「已切换到默认」），不要写成「当前账户：…」。
 - **命令卡片默认显示 DSH 自己的「已完成」**（`dsh-client-ui-chat` 的 `command.done`），只在不返回 `text` 时出现。要让卡片说明做了什么，handler 返回 `text` 即可，不必注册自定义卡片（`conversation.chat.commandview` 插槽成本高得多）。文字用下拉同一个标签函数（`selectLabel`），两处永远一致。
+- **通往同一个服务的地址只定一次**。校验 token 的地址曾写死 `127.0.0.1:1933`，而路由用的是 dmp 的配置：服务器不在本机时，添加 token 显示「无法连接」，记忆却是通的。凡是"去哪儿找某个服务"，全插件只留一条规则、一个兜底常量。
+- **dmp 的配置是异步到的，用到它的地方要等，不要在启动时定死**。传入一个"要的时候再问"的函数（返回 Promise），而不是启动时的值。dmp 模块本身加载失败也要兜住：代价只是用兜底地址，不能让插件其余部分跟着失效。
+- **变异检查里"没被抓住"的那条，多半是测试断言错了对象**。"探测和记忆到达同一服务器"的测试比较了两个 URL 的 host，可路由地址错了时两个 URL 照样相等。要断言路由器**自己**的地址（`routerOf().serverUrl()`），而不是一个两边恰好相等的值。
