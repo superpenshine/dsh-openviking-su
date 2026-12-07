@@ -52,7 +52,7 @@ const other = saved.find((t) => t.token !== dmpConfig.apiKey);
 
 const sessions = new Map();
 const router = installFetchRouter(host, {
-  selectionOf: (session) => readSelection(session, "ov-token"),
+  selectionOf: (session) => readSelection(session, "ov-su"),
   tokensOf: (id) => byId.get(id),
   sessionOf: (id) => sessions.get(String(id).replace(/^dsh-/, "")),
   dmpBaseUrl: baseUrl,
@@ -63,7 +63,7 @@ const who = (token) => (token === dmpConfig.apiKey ? "dmp's own" : (saved.find((
 
 // a conversation that has chosen the other account, starting up
 const S = "conv-replay";
-const session = { id: S, header: { cwd: tmpdir() }, events: [{ type: "command/run", data: { name: "ov-token", args: other.id } }] };
+const session = { id: S, header: { cwd: tmpdir() }, events: [{ type: "command/run", data: { name: "ov-su", args: other.id } }] };
 sessions.set(S, session);
 
 // 1. the server is down: the conversation captures a message, which is parked

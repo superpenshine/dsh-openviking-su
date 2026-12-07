@@ -54,7 +54,7 @@ console.log("dmp boots as   :", `${dmpConfig.account}/${dmpConfig.user}`);
 const cfg = { ...dmpConfig, baseUrl, timeoutMs: 5000, enabled: true, configured: true, captureEnabled: true, sendIdentityHeaders: true };
 const sessions = new Map();
 const router = installFetchRouter(host, {
-  selectionOf: (session) => readSelection(session, "ov-token"),
+  selectionOf: (session) => readSelection(session, "ov-su"),
   tokensOf: (id) => byId.get(id),
   sessionOf: (id) => sessions.get(String(id).replace(/^dsh-/, "")),
   dmpBaseUrl: baseUrl,
@@ -72,15 +72,15 @@ const dispatch = (session) => new Promise((resolve, reject) => {
 
 const other = saved.find((t) => t.token !== dmpConfig.apiKey);
 const A = mk("conv-default");
-const B = mk("conv-chosen", [{ type: "command/run", data: { name: "ov-token", args: other.id } }]);
+const B = mk("conv-chosen", [{ type: "command/run", data: { name: "ov-su", args: other.id } }]);
 const C = mk("conv-switch", []);
 seen.length = 0;
 await dispatch(A);
 await dispatch(B);
 await dispatch(C);
-C.events.push({ type: "command/run", data: { name: "ov-token", args: other.id } });
+C.events.push({ type: "command/run", data: { name: "ov-su", args: other.id } });
 await dispatch(C);
-C.events[0] = { type: "command/run", data: { name: "ov-token", args: "" } };
+C.events[0] = { type: "command/run", data: { name: "ov-su", args: "" } };
 await dispatch(C);
 router.uninstall();
 

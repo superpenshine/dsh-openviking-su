@@ -15,7 +15,8 @@ DSH 插件：在设置页管理多个 OpenViking token，并在每个对话里�
 dmp 只有一个 HTTP client，身份在启动时定下，改配置文件不影响已运行的 DSH。它把运行时对象注册为 Cordis 服务 `openvikingMemory`，监听器都通过这个对象上的方法工作。本插件依赖该服务并替换这些方法：按会话查出所选的 token，让调用落在「以该 token 建的 client」上。
 
 - **token 列表**：明文存于 `~/.dsh/dsh-openviking-su/tokens.json`。输入 token 后防抖 600ms 请求 `GET /health`，响应里的 `account_id`、`user_id` 即回显，随 token 一起保存。
-- **会话的选择**：下拉选中后执行 `/ov-token <id>`，DSH 自动把该命令写进会话日志；重开会话时从日志读回。
+- **会话的选择**：下拉选中后执行 `/ov-su <id>`，DSH 自动把该命令写进会话日志，这就是选择的存储。宿主端向 `ctx.sessionProjections` 注册投影 `openvikingSu`，把日志里的 `/ov-su` 折叠成 `{ currentValue }`；浏览器端订阅 `session.projections.faceOf("openvikingSu")`，与官方权限选择器读 `permissions` 投影同一机制。**浏览器端读不到会话日志**，不要试图从 `session` 上把命令读回来。
+- **命令的回显**：对话里的命令卡片显示 handler 返回的 `text`（`ov-su · 已切换到Home/admin`）；不返回 `text` 则 DSH 显示它自己的「已完成」。
 - **按会话路由**：每个 token 一个视图对象（`Object.create(runtime)`，自带 client 与会话表），dmp 的原方法在其上运行，请求即携带该 token。对话中途切换，切换前的消息归原账户。
 - **模型工具**：为 dmp 自身 token 以外的每个 token 各启动一个 MCP 代理（工具名 `mcp__openviking_<id>__*`），并用 `tools.restrict` 只显示会话所选账户的那组工具。
 
@@ -31,6 +32,7 @@ dsh plugin --profile desktop add <本目录>
 
 1. 设置 → **OpenViking 账户** → 添加 token，粘贴后等回显 `account / user`。
 2. 在对话输入框下方「完全权限」旁的下拉里选账户，仅对当前对话生效。
+3. 也可以手敲 `/ov-su <token id>`，id 见对话卡片或 `tokens.json`。**不带参数的 `/ov-su` 是切回默认账户**，不是查询：命令一执行就被写进日志，而日志里的最后一条就是当前选择。
 
 ### 排查
 
@@ -74,3 +76,11 @@ npm run verify:routing # 用真实 dmp 运行时 + 真实 token，验证按会�
 - **替身返回可变对象要用拷贝**。返回同一个数组，测试往里 `push` 就等于改了组件自己的状态，过期的界面看起来是最新的。
 - **「默认账户」按 token 判断，不按账户名**。两个 token 可以指向同一个账户却是不同的凭据，让一个去用另一个的代理等于悄悄换了凭据。
 - **预发布版本号（`0.2.2-rc.1`）不在普通 SemVer 范围内**。判断插件与 DSH 是否兼容要用 DSH 自己的 `satisfies`（带 `includePrerelease`），否则连能正常工作的插件也会被判为不兼容。
+- **对话级的选项要做成会话投影，不要在浏览器端读日志**。浏览器端的 `Session` 没有 `events` 也没有 `ownEvents()`（事件在私有的 `eventSource` 里），从它上面读命令永远得到空。照 `dsh-permission-presets` 的做法：宿主端 `ctx.sessionProjections.register({ key, init, apply, wire })`，浏览器端订阅 `session.projections.faceOf(key)`。值由宿主从完整日志算出，切走切回、重连、日志未加载完都天然正确。
+- **`apply` 对无关事件必须返回同一个 state 引用**。注册表靠 `Object.is` 判断是否向浏览器推帧；每次返回新对象等于整条对话每条事件都广播一帧。"重复选择同一账户"也要保持引用。
+- **替身的形状要照真实对象写，多一个成员也会让测试说谎**。测试里的 Session 替身带了 `events`，真实对象没有，于是"从日志读回选择"这条从未成立的路径测试全绿。写替身前先去 DSH 的包里读真实类的公开成员（`scripts/extract-dsh-packages.mjs` 解出 `app.asar`），能对着真实类跑的测试就不要对着替身跑。
+- **`register()` 的返回值既是 disposer 又是 thenable**。它是 `Object.assign(dispose, promise)`：直接调用即释放注册；`await` 它得到的是 `{ stateOf, dispose }` 句柄，不是 disposer。把它交给 `ctx.effect`（返回它）即可随插件卸载释放——Cordis 的 `effect` 先看 `typeof === "function"`，所以把它当 disposer 收集，不会去 await。
+- **Cordis 上下文是代理：同一个服务读两次得到两个不同的包装，内部状态是共享的**。`ctx.get("x") !== ctx.get("x")`，但两者的内部 Map 是同一个。所以调试时不要用 `===` 判断"是不是同一个服务"。另：经 `ctx.inject(deps, cb)` 订阅的服务，要在回调收到的那个上下文上读，在插件自己的 ctx 上读会抛 `without inject`。
+- **命令名是存储格式的一部分，改名等于让已存的选择失效**。本插件把「日志里最后一条名为 X 的命令」当作选择，命令名写在三处：宿主端读（`selection.js` 的 `COMMAND_NAME`）、投影折叠、浏览器端发送。改名前先扫一遍会话日志（`~/.dsh/sessions/**/session.v4.jsonl.zstd`，多帧 zstd）看有多少对话存了非默认选择；命令名只定义一次，浏览器端那份硬编码用一致性测试钉住。
+- **「不带参数只查询、不改变选择」在本插件里做不到**。DSH 在运行 handler **之前**就把命令写进日志，而日志里的最后一条就是当前选择，所以不带参数的 `/ov-su` 必然是切回默认。官方 `/permission` 能无参数查询，是因为它的权限不从日志读回。这种情况文案要说真话（「已切换到默认」），不要写成「当前账户：…」。
+- **命令卡片默认显示 DSH 自己的「已完成」**（`dsh-client-ui-chat` 的 `command.done`），只在不返回 `text` 时出现。要让卡片说明做了什么，handler 返回 `text` 即可，不必注册自定义卡片（`conversation.chat.commandview` 插槽成本高得多）。文字用下拉同一个标签函数（`selectLabel`），两处永远一致。

@@ -1,6 +1,6 @@
 {
   "name": "dsh-openviking-su",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "DeepSeek Harness plugin: manage several OpenViking tokens in Settings and pick one per conversation, so that dsh-memory-plugin stores and recalls each conversation under the chosen account.",
   "type": "module",
   "main": "lib/index.js",
@@ -69,6 +69,8 @@
     "@openviking/dsh-memory-plugin": ">=1.0.0 <2.0.0-0",
     "@deepseek-ai/dsh-home-paths": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
     "@deepseek-ai/dsh-mcp-client": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-session-projection": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-rc.1 <0.3.0-0 || >=0.2.2-rc.1 <0.3.0-0",
+    "zod": "^4.4.3"
   }
 }
