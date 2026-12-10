@@ -14,11 +14,14 @@ DSH 插件：在设置页管理多个 OpenViking token，并在每个对话里�
 
 dmp 只有一个 HTTP client，身份在启动时定下，改配置文件不影响已运行的 DSH。它把运行时对象注册为 Cordis 服务 `openvikingMemory`，监听器都通过这个对象上的方法工作。本插件依赖该服务并替换这些方法：按会话查出所选的 token，让调用落在「以该 token 建的 client」上。
 
-- **token 列表**：明文存于 `~/.dsh/dsh-openviking-su/tokens.json`。输入 token 后防抖 600ms 请求 `GET /health`，响应里的 `account_id`、`user_id` 即回显，随 token 一起保存。
-- **OpenViking 服务器地址**：所有通往服务器的请求（校验 token、路由对话的记忆）用同一条规则——插件自己配置的 `baseUrl`，否则 dmp 配置里的（即 `ovcli.conf`，由 dmp 自己的 `resolveConfig` 在启动时读一次），最后兜底 `http://127.0.0.1:1933`。地址不存文件。
+- **token 列表**：明文存于 `~/.dsh/dsh-openviking-su/tokens.json`（格式版本 2）。输入 token 后防抖 600ms 请求 `GET /health`，响应里的 `account_id`、`user_id` 即回显，随 token 一起保存。名称可以在填 token 之前先填，校验通过时随 token 一起保存。
+- **OpenViking 服务器地址**：存在 `tokens.json` 的 `baseUrl` 里。没设（`null`）表示「跟随 dmp」，即 `ovcli.conf` 里 dmp 自己的地址（由 dmp 的 `resolveConfig` 读，插件不重复读）；也可以在设置页改成别的地址，重启后保留。兜底 `http://127.0.0.1:1933`。
+- **改地址**：设置页改了地址后按「确定」才生效，按「取消」恢复原地址。生效时所有已存 token 按新地址重新识别一遍：识别得出的更新 `account/user`；识别不出的（token 属于别的服务器）**保留 token 文本、清空 `account/user`**，行里显示「无法识别」，不出现在对话的下拉里。全部结果**一次写入**文件。
+- **地址的作用范围**：校验 token、选了账户的对话的记忆请求、各账户的 MCP 代理，都走设置页的地址。「默认」账户是 dmp 自己的，永远走 dmp 的地址和 dmp 的 token。
 - **会话的选择**：下拉选中后执行 `/ov-su <id>`，DSH 自动把该命令写进会话日志，这就是选择的存储。宿主端向 `ctx.sessionProjections` 注册投影 `openvikingSu`，把日志里的 `/ov-su` 折叠成 `{ currentValue }`；浏览器端订阅 `session.projections.faceOf("openvikingSu")`，与官方权限选择器读 `permissions` 投影同一机制。**浏览器端读不到会话日志**，不要试图从 `session` 上把命令读回来。
-- **命令的回显**：对话里的命令卡片显示 handler 返回的 `text`（`ov-su · 已切换到Home/admin`）；不返回 `text` 则 DSH 显示它自己的「已完成」。
-- **按会话路由**：每个 token 一个视图对象（`Object.create(runtime)`，自带 client 与会话表），dmp 的原方法在其上运行，请求即携带该 token。对话中途切换，切换前的消息归原账户。
+- **命令的回显**：对话里的命令卡片显示 handler 返回的 `text`（`ov-su · 已切换到Home/admin`）；不返回 `text` 则 DSH 显示它自己的「已完成」。token 有名字时只显示名字（`已切换到家`）。
+- **按会话路由**：包住 dmp 的 `host.read` 与全局 `fetch`。`read` 按会话查出所选 token 存进 `AsyncLocalStorage`；`fetch` 对「dmp 发往它自己服务器」的请求替换身份头，并在设置页选了别的地址时把请求**改写到那个地址**（token 只对签发它的服务器有效）。所选 token 识别不出（`account` 为空）或已被删除时，该对话按默认账户走，**发往 dmp 自己的服务器**；下拉的触发器、菜单里的勾、点「默认」是否发命令，三处都按这个「实际生效的账户」算。此时点「默认」会真的发 `/ov-su`，把失效的选择从会话日志里清掉——否则以后那个 token 又能识别时，对话会悄悄切回去。
+- **模型工具**：为 dmp 自身 token 以外的每个 token 各启动一个 MCP 代理（工具名 `mcp__openviking_<id>__*`），并用 `tools.restrict` 只显示会话所选账户的那组工具。代理通过环境变量 `OPENVIKING_URL` 得知服务器地址，地址在启动时定死，所以改地址会**重启**所有代理；设置页增删 token 时代理也随之启停。
 - **模型工具**：为 dmp 自身 token 以外的每个 token 各启动一个 MCP 代理（工具名 `mcp__openviking_<id>__*`），并用 `tools.restrict` 只显示会话所选账户的那组工具。
 
 ### 安装
@@ -31,9 +34,10 @@ dsh plugin --profile desktop add <本目录>
 
 ### 使用
 
-1. 设置 → **OpenViking 账户** → 添加 token，粘贴后等回显 `account / user`。
-2. 在对话输入框下方「完全权限」旁的下拉里选账户，仅对当前对话生效。
-3. 也可以手敲 `/ov-su <token id>`，id 见对话卡片或 `tokens.json`。**不带参数的 `/ov-su` 是切回默认账户**，不是查询：命令一执行就被写进日志，而日志里的最后一条就是当前选择。
+1. 设置 → **OpenViking 账户**。顶部是 OpenViking 服务器地址，默认是 dmp 配置里的那个。修改 url 仅对插件内设置的 token 生效（「默认」选项仍使用 `ovcli.conf` 中的配置）；改完按「确定」后所有 token 会重新识别一遍。
+2. 添加 token：名称可以先填，粘贴 token 后等回显 `account / user`。
+3. 在对话输入框下方「完全权限」旁的下拉里选账户，仅对当前对话生效。有名字的显示名字，没名字的显示 `account / user`。显示「无法识别」的 token 不在下拉里。
+4. 也可以手敲 `/ov-su <token id>`，id 见对话卡片或 `tokens.json`。**不带参数的 `/ov-su` 是切回默认账户**，不是查询：命令一执行就被写进日志，而日志里的最后一条就是当前选择。
 
 ### 排查
 
@@ -88,3 +92,10 @@ npm run verify:routing # 用真实 dmp 运行时 + 真实 token，验证按会�
 - **通往同一个服务的地址只定一次**。校验 token 的地址曾写死 `127.0.0.1:1933`，而路由用的是 dmp 的配置：服务器不在本机时，添加 token 显示「无法连接」，记忆却是通的。凡是"去哪儿找某个服务"，全插件只留一条规则、一个兜底常量。
 - **dmp 的配置是异步到的，用到它的地方要等，不要在启动时定死**。传入一个"要的时候再问"的函数（返回 Promise），而不是启动时的值。dmp 模块本身加载失败也要兜住：代价只是用兜底地址，不能让插件其余部分跟着失效。
 - **变异检查里"没被抓住"的那条，多半是测试断言错了对象**。"探测和记忆到达同一服务器"的测试比较了两个 URL 的 host，可路由地址错了时两个 URL 照样相等。要断言路由器**自己**的地址（`routerOf().serverUrl()`），而不是一个两边恰好相等的值。
+- **让 dmp 的 MCP 代理指向别的服务器，用环境变量 `OPENVIKING_URL`**。代理启动时调 dmp 自己的 `resolveConnection`，优先级是 `host.baseUrl` > `OPENVIKING_URL` > `ovcli.conf` > 默认值；但「auto 模式、环境里没有凭据、`ovcli.conf` 里有凭据」时环境变量会被忽略。插件给代理的 env 本来就带 `OPENVIKING_API_KEY/ACCOUNT/USER`，所以不受这个限制。代理只在启动时读一次，地址变了必须重启代理。
+- **路由要分清「dmp 发往哪」和「改写到哪」**。dmp 永远往它自己的服务器发请求，路由器靠这个地址识别哪些是 dmp 的请求；选了别的服务器后，要做的是把请求**改写**到新地址，而不是只换身份头。识别地址永远不变，目标地址才是可变的。只断言「请求没被动过」分不清「没被识别」和「识别了但不需要改」，要断言识别本身（`wouldRoute`）。
+- **「重启后已选过地址」是单独的场景，要单独测**。启动时 store 里已有地址，路由器一装起来就该「识别 dmp 的、目标选定的」。只在运行中改地址的测试覆盖不到它——那时两个地址在安装时恰好相等，把两者弄反也测不出来。
+- **改地址后识别不出的 token，对话里可能还选着它**。会话日志里记着它的 id，可它的 `account` 已被清空。路由器要把「没有 account 的 token」当作没选，否则对话会带着一个服务器不认的 token 发请求（401），记忆全丢。
+- **重新识别的全部结果要一次写入**。先存地址、再逐个写回 token，中间读文件会看到「新地址 + 一半旧身份」，把已经失效的账户当成可用。`replaceAll` 一次写完。
+- **代理列表只在启动时同步过一次**（既有缺陷，这次一并修了）。设置页新加的 token 要重启 DSH 才有代理。改成 token 有任何增删改都通知同步（`onTokensChanged`），且顺序必须是「先告知服务器、再同步 token」，否则代理会先在旧地址上起来一遍。
+- **不要在 React 的状态更新函数里 `resolve` Promise 来"读最新状态"**。更新函数应当是纯函数，严格模式下会被调两次。防抖回调要带的参数（如名字）在每次调用时传进去，取最后一次。
